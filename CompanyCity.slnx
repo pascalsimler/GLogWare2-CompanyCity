@@ -21,6 +21,7 @@
     <Project Path="Code/Services/ConveyorManager/ConveyorManager.csproj" Id="67b4b8e0-5aec-40e9-ba5c-af6f9a7cf44e" />
     <Project Path="Code/Services/ConveyorSimulator/ConveyorSimulator.csproj" Id="4230b515-69de-417e-9252-560a9f368f4c" />
     <Project Path="Code/Services/DemoService/DemoService.csproj" Id="69da6fc9-a188-447a-b8e1-9cd17a1198ac" />
+    <Project Path="Code/Services/GantryManager/GantryManager.csproj" Id="c61c9f0f-bce7-4435-8b3c-048e5ab24a6a" />
     <Project Path="Code/Services/Garbage/Garbage.csproj" Id="8fb3bbf1-4b36-499a-a116-7fd7b9618cac" />
     <Project Path="Code/Services/JobManager/JobManager.csproj" Id="a66985a8-e462-4c68-be46-766fbaa9b78d" />
     <Project Path="Code/Services/Reserve/Reserve.csproj" Id="30116604-df23-4e66-9a9a-4e327727c0eb" />

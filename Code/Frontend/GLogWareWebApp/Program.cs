@@ -66,6 +66,9 @@ builder.Services.AddDbProviderContext<GLogWareDbContext>(connectionString);
 builder.Services.AddSingleton<IMessageBus, MQTTMessageBus>();
 //builder.Services.AddSingleton<MessageBusService>();
 //builder.Services.AddHostedService<HostedMessageBusService>();
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<ShirkaMqttPublisher>();
+builder.Services.AddScoped<ShirkaService>();
 builder.Services.AddSingleton<PasswordHasher>();
 if (OperatingSystem.IsWindows())
 {

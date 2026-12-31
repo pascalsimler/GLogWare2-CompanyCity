@@ -1,0 +1,191 @@
+﻿@page "/shirka"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@inject ShirkaService Assistant
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Shirka</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <MudText Typo="Typo.h4">Shirka</MudText>
+        <MudText Color="Color.Secondary">Ordinateur de bord de GLogWare : posez vos questions Ã  l'Ã©crit ou Ã  la voix.</MudText>
+    </div>
+    <MudSpacer />
+    <MudSwitch T="bool" @bind-Value="_speakReplies" Label="RÃ©ponse vocale" Color="Color.Primary" />
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.DeleteSweep" OnClick="Clear">Nouvelle conversation</MudButton>
+</div>
+
+@if (!Assistant.IsConfigured)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-3">
+        Shirka n'est pas configurÃ©e : ajoutez la section <code>Shirka</code> (<code>ApiKey</code> pour OpenAI, ou <code>Endpoint</code> et <code>Model</code> pour un serveur local) dans config.json, ou la variable d'environnement <code>OPENAI_API_KEY</code>.
+    </MudAlert>
+}
+
+<MudPaper Class="pa-3 mb-3" Style="height:55vh; overflow-y:auto" id="shirka-log">
+    @if (_messages.Count == 0)
+    {
+        <MudText Color="Color.Secondary">Par exemple : Â« Combien de jobs sont en erreur ? Â» ou Â« Quel est le taux de remplissage du portique 1 ? Â»</MudText>
+    }
+    @foreach (var m in _messages)
+    {
+        <div class="d-flex mb-2 @(m.FromUser ? "justify-end" : "justify-start")">
+            <MudPaper Elevation="1" Class="pa-2" Style="max-width:75%; white-space:pre-wrap"
+                      Outlined="@(!m.FromUser)">
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@(m.FromUser ? "OpÃ©rateur" : "Shirka")</MudText>
+                <MudText>@m.Text</MudText>
+            </MudPaper>
+        </div>
+    }
+    @if (_busy)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-2" />
+    }
+</MudPaper>
+
+@foreach (var o in _orders)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-2">
+        <div class="d-flex align-center">
+            <div class="flex-grow-1">
+                <b>Ordre Ã  confirmer :</b> @o.Reason<br />
+                <code>@o.Topic</code> &rarr; <code>@o.Payload</code>
+            </div>
+            <MudButton Color="Color.Success" Variant="Variant.Filled" Class="mr-2" OnClick="() => Confirm(o)">Envoyer</MudButton>
+            <MudButton Color="Color.Default" Variant="Variant.Outlined" OnClick="() => Cancel(o)">Annuler</MudButton>
+        </div>
+    </MudAlert>
+}
+
+<div class="d-flex align-center">
+    <MudTextField T="string" @bind-Value="_input" Label="Votre question" Variant="Variant.Outlined" Immediate="true"
+                  Disabled="_busy" OnKeyDown="OnKeyDown" Class="flex-grow-1 mr-2" Lines="1" />
+    <MudIconButton Icon="@(_listening ? Icons.Material.Filled.MicOff : Icons.Material.Filled.Mic)"
+                   Color="@(_listening ? Color.Error : Color.Primary)" Variant="Variant.Filled" Class="mr-2"
+                   OnClick="ToggleListening" Disabled="_busy" aria-label="Dicter" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" EndIcon="@Icons.Material.Filled.Send"
+               OnClick="Send" Disabled="@(_busy || string.IsNullOrWhiteSpace(_input))">Envoyer</MudButton>
+</div>
+
+@code {
+    private sealed record ChatMessage(bool FromUser, string Text);
+
+    private readonly List<ChatMessage> _messages = [];
+    private readonly List<ShirkaOrder> _orders = [];
+    private DotNetObjectReference<Shirka>? _self;
+    private string _input = string.Empty;
+    private bool _busy;
+    private bool _listening;
+    private bool _speakReplies = true;
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !_busy && !string.IsNullOrWhiteSpace(_input)) await Send();
+    }
+
+    private async Task Send()
+    {
+        string question = _input.Trim();
+        if (question.Length == 0) return;
+        _input = string.Empty;
+        _messages.Add(new ChatMessage(true, question));
+        _busy = true;
+        StateHasChanged();
+
+        try
+        {
+            var reply = await Assistant.AskAsync(question);
+            _messages.Add(new ChatMessage(false, reply.Text));
+            _orders.AddRange(reply.Orders);
+            if (_speakReplies && reply.Text.Length > 0)
+            {
+                await JS.InvokeVoidAsync("shirka.speak", reply.Text);
+            }
+        }
+        catch (Exception ex)
+        {
+            _messages.Add(new ChatMessage(false, $"Erreur : {ex.Message}"));
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ToggleListening()
+    {
+        if (_listening)
+        {
+            await JS.InvokeVoidAsync("shirka.stopListening");
+            return;
+        }
+
+        _self ??= DotNetObjectReference.Create(this);
+        _listening = await JS.InvokeAsync<bool>("shirka.startListening", _self);
+        if (!_listening) Snackbar.Add("La reconnaissance vocale n'est pas disponible dans ce navigateur.", Severity.Warning);
+    }
+
+    [JSInvokable]
+    public async Task OnSpeechResult(string text, bool isFinal)
+    {
+        _input = text;
+        if (isFinal)
+        {
+            _listening = false;
+            if (!string.IsNullOrWhiteSpace(text)) await Send();
+        }
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnSpeechEnded()
+    {
+        _listening = false;
+        StateHasChanged();
+    }
+
+    private async Task Confirm(ShirkaOrder order)
+    {
+        _orders.Remove(order);
+        try
+        {
+            await Assistant.ConfirmOrderAsync(order.Id);
+            _messages.Add(new ChatMessage(false, $"Ordre envoyÃ© : {order.Reason}"));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Ã‰chec de l'envoi : {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void Cancel(ShirkaOrder order)
+    {
+        _orders.Remove(order);
+        Assistant.CancelOrder(order.Id);
+    }
+
+    private async Task Clear()
+    {
+        Assistant.Reset();
+        _messages.Clear();
+        _orders.Clear();
+        await JS.InvokeVoidAsync("shirka.stopSpeaking");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _self?.Dispose();
+        try
+        {
+            await JS.InvokeVoidAsync("shirka.stopListening");
+            await JS.InvokeVoidAsync("shirka.stopSpeaking");
+        }
+        catch (JSDisconnectedException) { }
+    }
+}
+
+
+
+

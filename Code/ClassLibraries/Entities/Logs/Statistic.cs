@@ -38,4 +38,13 @@ public class Statistic
         prop.SetValue(this, value);
     }
 
+    public int? GetCounterValue(int index)
+    {
+        string propertyName = $"Counter{index:00}";
+
+        var prop = this.GetType().GetProperty(propertyName);
+        if (prop == null) return null;
+        return (int?) prop.GetValue(this);
+    }
+
 }
